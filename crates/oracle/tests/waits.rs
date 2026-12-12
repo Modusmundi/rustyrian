@@ -427,23 +427,45 @@ proptest! {
     /// stage) and on a missing file.
     #[test]
     fn play_anim_damaged_files_match(cut in prop_oneof![0usize..3000, 3000usize..400_000], missing: bool) {
-        let dir = tmp("anm");
-        if !missing {
-            let full = std::fs::read(data_dir().join("tyrend.anm")).expect("tyrend.anm");
-            std::fs::write(dir.join("tyrend.anm"), &full[..cut.min(full.len())]).expect("write");
-        }
-        let mut rig = Rig::with_data(&format!("ots 1\n{}", tap_events(1500, 30_000)), &dir);
+        play_damaged_anim("anm", (!missing).then_some(cut));
+    }
+}
+
+/// `playAnim` on `tyrend.anm` cut to `cut` bytes, or missing (`None`), in the
+/// scratch directory `dir`.
+fn play_damaged_anim(dir: &str, cut: Option<usize>) {
+    let dir = tmp(dir);
+    if let Some(cut) = cut {
+        let full = std::fs::read(data_dir().join("tyrend.anm")).expect("tyrend.anm");
+        std::fs::write(dir.join("tyrend.anm"), &full[..cut.min(full.len())]).expect("write");
+    }
+    let mut rig = Rig::with_data(&format!("ots 1\n{}", tap_events(1500, 30_000)), &dir);
+    let r = rig.run(
         // SAFETY: plain C call inside the guard.
-        assert_eq!(rig.run(|| unsafe { b::init_video() }, rustyrian_core::video::init_video), Ok(()));
-        rig.clear();
-        let name = CString::new("tyrend.anm").expect("no NUL");
-        let r = rig.run(
-            // SAFETY: plain C call inside the guard.
-            || unsafe { b::playAnim(name.as_ptr(), 0, 1) },
-            |g| animlib::play_anim(g, "tyrend.anm", 0, 1),
-        );
-        prop_assert_eq!(r, Ok(()));
-        rig.check();
+        || unsafe { b::init_video() },
+        rustyrian_core::video::init_video,
+    );
+    assert_eq!(r, Ok(()));
+    rig.clear();
+    let name = CString::new("tyrend.anm").expect("no NUL");
+    let r = rig.run(
+        // SAFETY: plain C call inside the guard.
+        || unsafe { b::playAnim(name.as_ptr(), 0, 1) },
+        |g| animlib::play_anim(g, "tyrend.anm", 0, 1),
+    );
+    assert_eq!(r, Ok(()));
+    rig.check();
+}
+
+/// A read error inside each stage of `playAnim`, at both ends of it: the
+/// 256-byte header, the 1024-byte palette, the 1536-byte page descriptors,
+/// then the first page; and a missing file. The random cuts above reach
+/// these stages only by chance.
+#[test]
+fn play_anim_cut_in_each_stage_matches() {
+    let cuts = [0, 255, 256, 1279, 1280, 2815, 2816, 2817];
+    for cut in std::iter::once(None).chain(cuts.into_iter().map(Some)) {
+        play_damaged_anim("anm-stages", cut);
     }
 }
 

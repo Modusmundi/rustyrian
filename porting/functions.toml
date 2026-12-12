@@ -35,7 +35,7 @@ c = "animlib.c::playAnim"
 c_sha = "dfde81e9444b"
 rust = "rustyrian_core::animlib::play_anim"
 status = "verified"
-verify = ["diff:waits::play_anim_matches", "diff:waits::play_anim_damaged_files_match"]
+verify = ["diff:waits::play_anim_matches", "diff:waits::play_anim_damaged_files_match", "diff:waits::play_anim_cut_in_each_stage_matches"]
 notes = ""
 
 [[fn]]
