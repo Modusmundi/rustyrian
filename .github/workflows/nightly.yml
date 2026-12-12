@@ -147,7 +147,9 @@ jobs:
       - name: Fuzz for 30 minutes
         working-directory: fuzz
         # cargo-fuzz defaults to the triple it was built for (musl for the prebuilt binary).
-        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time=1800 -timeout=1
+        # A unit runs in about a millisecond; a 10 s unit timeout still catches hangs, while
+        # 1 s filed a runner stall as a sprite2_blit timeout (#15: the unit takes 0.65 ms).
+        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time=1800 -timeout=10
         env:
           TARGET: ${{ matrix.target }}
       - name: Crash artifacts
