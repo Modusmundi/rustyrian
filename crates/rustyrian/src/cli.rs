@@ -21,7 +21,7 @@ rustyrian options (in addition to OpenTyrian's, listed below):
   --until-ms T            stop when the session clock reaches T ms
   --dump-frames DIR       write presented frames as PNG to DIR
   --dump-every K          with --dump-frames: every K-th frame (default 1)
-  --perf-log FILE         per-frame simulation/render CPU time (µs) as CSV
+  --perf-log FILE         per-frame sim/render/present/delay time (µs) as CSV
 ";
 
 /// Parsed command line.

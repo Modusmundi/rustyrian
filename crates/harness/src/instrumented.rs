@@ -17,7 +17,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use xxhash_rust::xxh3::Xxh3;
 
 #[derive(Clone, Debug, Default)]
@@ -132,6 +132,9 @@ pub struct Instrumented<P> {
     ended: bool,
     frame_start: Instant,
     render_start: Option<Instant>,
+    /// Time blocked in `SDL_Delay` this frame, before and after `render_start`.
+    delayed_sim: Duration,
+    delayed_render: Duration,
 }
 
 fn rect(r: Rect) -> Arg {
@@ -219,7 +222,7 @@ impl<P: Platform + PlatformProbe> Instrumented<P> {
         let perf = match &config.perf_log {
             Some(p) => {
                 let mut w = BufWriter::new(File::create(p)?);
-                writeln!(w, "frame,sim_us,render_us")?;
+                writeln!(w, "frame,sim_us,render_us,present_us,delay_us")?;
                 Some(w)
             }
             None => None,
@@ -247,6 +250,8 @@ impl<P: Platform + PlatformProbe> Instrumented<P> {
             ended: false,
             frame_start: Instant::now(),
             render_start: None,
+            delayed_sim: Duration::ZERO,
+            delayed_render: Duration::ZERO,
         })
     }
 
@@ -454,7 +459,14 @@ impl<P: Platform + PlatformProbe> Platform for Instrumented<P> {
     }
 
     fn delay(&mut self, ms: u32) {
+        let start = Instant::now();
         self.inner.delay(ms);
+        let slept = start.elapsed();
+        if self.render_start.is_some() {
+            self.delayed_render += slept;
+        } else {
+            self.delayed_sim += slept;
+        }
         self.rec("SDL_Delay", vec![ms.into()], Arg::None);
         self.check_time_limit();
     }
@@ -707,6 +719,7 @@ impl<P: Platform + PlatformProbe> Platform for Instrumented<P> {
     fn render_present(&mut self, renderer: RendererId, view: &FrameView<'_>) {
         let present_start = Instant::now();
         self.inner.render_present(renderer, view);
+        let present = present_start.elapsed();
         self.rec("SDL_RenderPresent", vec![renderer.0.into()], Arg::None);
         let audio = self.inner.probe_take_audio();
         let calls = std::mem::replace(&mut self.recorder.calls, Xxh3::new()).digest();
@@ -739,22 +752,32 @@ impl<P: Platform + PlatformProbe> Platform for Instrumented<P> {
         {
             output_ok("the snapshot", std::fs::write(path, snap()));
         }
-        let now = Instant::now();
         if let Some(p) = self.perf.as_mut() {
+            // sim and render are the game's own work: time blocked in
+            // SDL_Delay and in the (vsync-paced) present has its own columns,
+            // and the recording above counts in none.
             let render_start = self.render_start.unwrap_or(present_start);
-            let sim = render_start.saturating_duration_since(self.frame_start);
-            let render = now.saturating_duration_since(render_start);
+            let sim = render_start
+                .saturating_duration_since(self.frame_start)
+                .saturating_sub(self.delayed_sim);
+            let render = present_start
+                .saturating_duration_since(render_start)
+                .saturating_sub(self.delayed_render);
             let written = writeln!(
                 p,
-                "{},{},{}",
+                "{},{},{},{},{}",
                 self.frame,
                 sim.as_micros(),
-                render.as_micros()
+                render.as_micros(),
+                present.as_micros(),
+                (self.delayed_sim + self.delayed_render).as_micros()
             );
             output_ok("the perf log", written);
         }
-        self.frame_start = now;
+        self.frame_start = Instant::now();
         self.render_start = None;
+        self.delayed_sim = Duration::ZERO;
+        self.delayed_render = Duration::ZERO;
         self.frame += 1;
         if self.config.frames.is_some_and(|n| self.frame >= n) {
             self.limit_reached();

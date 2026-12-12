@@ -63,7 +63,9 @@ Tester: ______  Release: ______  OS / machine: ______
 - [ ] **Frame time on the dev Mac.** Run
   `rustyrian --perf-log perf.csv --input-script tests/scenarios/demo-menu.ots --until-ms 60000`
   windowed on the development Mac, then take the 99th percentile of
-  `sim_us + render_us` over the frames of `perf.csv`.
+  `sim_us + render_us` over the frames of `perf.csv`. Those two columns are
+  the game's own work; time blocked in `SDL_Delay` (`delay_us`) and in the
+  vsync-paced `SDL_RenderPresent` (`present_us`) is logged separately.
   *Pass:* p99 < 5 ms (5000 µs). Record the measured p99 in the release issue.
 
 ## Result
